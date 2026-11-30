@@ -2468,7 +2468,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.366</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.367</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -6278,6 +6278,64 @@
             if (_analysisCharts[key]) { try { _analysisCharts[key].destroy(); } catch (e) {} delete _analysisCharts[key]; }
         }
 
+        // v1.30.197：折线迷你图 helper。灰色虚线＝基准线（扣款两表取该工段均值，工资表取 4月值），折线用中性灰连接各月数据点；
+        // 数据点：高于基准＝红色，低于基准＝绿色，等于基准＝灰色。基准名（均值/4月）写在基准线右侧独立标签区，不被线穿过。
+        // v1.30.218：改用 Canvas 2D 直接绘制成 2 倍尺寸 PNG <img>（函数名沿用 sparklineSvg，调用处不变）。
+        // 原因：内联 SVG 在 PDF 导出（html2canvas 序列化）和 iOS Safari 上文字/图形渲染不稳定，备注会被裁掉或糊掉；
+        // Canvas fillText/线条所有浏览器行为一致，屏幕显示与 PDF 导出同源，彻底消除「显示不全」。
+        function sparklineSvg(vals, base, baseText) {
+            if (!vals || vals.length < 1) return '';
+            const W = 88, H = 30, P = 4, LW = 17; // LW＝右侧标签预留宽度，图形区止步于此
+            const PR = W - LW; // 图形区右边界，基准线到 PR 为止，标签从 PR 之后开始
+            const lo = Math.min.apply(null, vals.concat([base]));
+            const hi = Math.max.apply(null, vals.concat([base]));
+            const span = (hi - lo) || 1;
+            const top = 4, bottom = H - P;
+            const yOf = v => (top + (bottom - top) * (1 - (v - lo) / span));
+            const slot = (PR - P) / vals.length;
+            const yBase = yOf(base);
+            const S = 2; // 2 倍画布，屏幕 Retina 与 PDF 截图都清晰
+            const cv = document.createElement('canvas');
+            cv.width = W * S; cv.height = H * S;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return '';  // v1.30.367：无 canvas 上下文（如 jsdom/受限环境）时跳过迷你图，不阻断表格渲染
+            ctx.scale(S, S);
+            // 折线（中性灰连接各月数据点）
+            ctx.strokeStyle = '#555';
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            vals.forEach((v, i) => {
+                const cx = P + slot * (i + 0.5), cy = yOf(v);
+                if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+            });
+            ctx.stroke();
+            // 基准虚线（到图形区右边界 PR 为止）
+            ctx.strokeStyle = '#9aa0a6';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 2]);
+            ctx.beginPath();
+            ctx.moveTo(0, yBase);
+            ctx.lineTo(PR, yBase);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // 数据点：高于基准＝红，低于＝绿，等于＝灰
+            vals.forEach((v, i) => {
+                const cx = P + slot * (i + 0.5), cy = yOf(v);
+                ctx.fillStyle = v > base ? '#c0392b' : (v < base ? '#2d8a5a' : '#9aa0a6');
+                ctx.beginPath();
+                ctx.arc(cx, cy, 2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            // 基准备注（右侧标签区，垂直居中于基准线）
+            if (baseText) {
+                ctx.fillStyle = '#888';
+                ctx.font = '7px -apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(baseText, PR + 2, yBase);
+            }
+            return `<img class="spark" width="${W}" height="${H}" src="${cv.toDataURL('image/png')}" alt="">`;
+        }
+
         function renderAnalysis() {
             const allMonths = getAnalysisMonths();
             updateAnalysisMonthBtn();
@@ -6310,62 +6368,7 @@
             const laborLabels = laborMonths.map(labelOfMonth);
             const safeLaborLabel = i => laborLabels[i] || (laborMonths[i] ? laborMonths[i].name : '—');
             const laborEmpty = laborMonths.length === 0;
-            // v1.30.197：折线迷你图 helper。灰色虚线＝基准线（扣款两表取该工段均值，工资表取 4月值），折线用中性灰连接各月数据点；
-            // 数据点：高于基准＝红色，低于基准＝绿色，等于基准＝灰色。基准名（均值/4月）写在基准线右侧独立标签区，不被线穿过。
-            // v1.30.218：改用 Canvas 2D 直接绘制成 2 倍尺寸 PNG <img>（函数名沿用 sparklineSvg，调用处不变）。
-            // 原因：内联 SVG 在 PDF 导出（html2canvas 序列化）和 iOS Safari 上文字/图形渲染不稳定，备注会被裁掉或糊掉；
-            // Canvas fillText/线条所有浏览器行为一致，屏幕显示与 PDF 导出同源，彻底消除「显示不全」。
-            const sparklineSvg = (vals, base, baseText) => {
-                if (!vals || vals.length < 1) return '';
-                const W = 88, H = 30, P = 4, LW = 17; // LW＝右侧标签预留宽度，图形区止步于此
-                const PR = W - LW; // 图形区右边界，基准线到 PR 为止，标签从 PR 之后开始
-                const lo = Math.min.apply(null, vals.concat([base]));
-                const hi = Math.max.apply(null, vals.concat([base]));
-                const span = (hi - lo) || 1;
-                const top = 4, bottom = H - P;
-                const yOf = v => (top + (bottom - top) * (1 - (v - lo) / span));
-                const slot = (PR - P) / vals.length;
-                const yBase = yOf(base);
-                const S = 2; // 2 倍画布，屏幕 Retina 与 PDF 截图都清晰
-                const cv = document.createElement('canvas');
-                cv.width = W * S; cv.height = H * S;
-                const ctx = cv.getContext('2d');
-                ctx.scale(S, S);
-                // 折线（中性灰连接各月数据点）
-                ctx.strokeStyle = '#555';
-                ctx.lineWidth = 1.25;
-                ctx.beginPath();
-                vals.forEach((v, i) => {
-                    const cx = P + slot * (i + 0.5), cy = yOf(v);
-                    if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
-                });
-                ctx.stroke();
-                // 基准虚线（到图形区右边界 PR 为止）
-                ctx.strokeStyle = '#9aa0a6';
-                ctx.lineWidth = 1;
-                ctx.setLineDash([3, 2]);
-                ctx.beginPath();
-                ctx.moveTo(0, yBase);
-                ctx.lineTo(PR, yBase);
-                ctx.stroke();
-                ctx.setLineDash([]);
-                // 数据点：高于基准＝红，低于＝绿，等于＝灰
-                vals.forEach((v, i) => {
-                    const cx = P + slot * (i + 0.5), cy = yOf(v);
-                    ctx.fillStyle = v > base ? '#c0392b' : (v < base ? '#2d8a5a' : '#9aa0a6');
-                    ctx.beginPath();
-                    ctx.arc(cx, cy, 2, 0, Math.PI * 2);
-                    ctx.fill();
-                });
-                // 基准备注（右侧标签区，垂直居中于基准线）
-                if (baseText) {
-                    ctx.fillStyle = '#888';
-                    ctx.font = '7px -apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(baseText, PR + 2, yBase);
-                }
-                return `<img class="spark" width="${W}" height="${H}" src="${cv.toDataURL('image/png')}" alt="">`;
-            };
+
             // 人工成本走势：一张图 3 条线（考核工段蓝 / 计件工段橙 / 均线灰虚线=两工段全期均值的均值，水平常数线）
             const sparkline2 = (assessVals, pieceVals) => {
                 const a = assessVals || [], p = pieceVals || [];
@@ -6386,6 +6389,7 @@
                 const cv = document.createElement('canvas');
                 cv.width = W * S; cv.height = H * S;
                 const ctx = cv.getContext('2d');
+                if (!ctx) return '';  // v1.30.367：无 canvas 上下文（如 jsdom/受限环境）时跳过迷你图，不阻断表格渲染
                 ctx.scale(S, S);
                 const drawLine = (vals, color, dash) => {
                     if (!vals.length) return;
@@ -7348,7 +7352,6 @@
                 : '暂无月份数据。';
             const domAll = getManalysisDomesticRecords(monthName);
             if (allRecs.length === 0 && domAll.length === 0) {
-                disposeAnalysisChart('manalysisPhase');   // v1.30.366：无数据时销毁旧阶段图，避免残留
                 tEl.innerHTML = '<div class="analysis-empty">' + emptyTip + '</div>';
                 return;
             }
@@ -7394,51 +7397,22 @@
             const tSort = (1 - tDRate) > 0 ? tWh / (1 - tDRate) : null;
             const tTotal = manalysisPhaseWarehouse(allRecs, domAll);
             h += `<tr class="analysis-total"><td>合计</td><td id="phase-total-sum">${fmtNum(tTotal)}</td><td>${tSort === null ? '—' : fmtNum(tSort)}</td><td>${fmtNum(tWh)}</td><td id="phase-ratio-sum">${tTotal > 0 ? fmtPct(tWh / tTotal * 100) : '—'}</td><td>${fmtPct(tSum.产量 > 0 ? (tSum.合格 || 0) / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.修补 / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.不良 / tSum.产量 * 100 : 0)}</td></tr>`;
+            // v1.30.367：各指标内的小走势图（参考「月度产量质量」表格的走势行）——
+            //   每指标列一张迷你折线图，上/中/下旬三点连线，灰色虚线＝该指标均值基准；高于均值红、低于均值绿。
+            //   仅 4 个指标出图（可入库总方量/外贸占比/合格率/不良率），其余列留空；不足 2 个阶段不出图。
+            if (rows.length >= 2) {
+                const avgOf = k => rows.reduce((acc, r) => acc + (r[k] || 0), 0) / rows.length;
+                const sparkCell = k => sparklineSvg(rows.map(r => r[k] || 0), avgOf(k), '均值');
+                h += '<tr class="analysis-spark-row"><td>走势</td>'
+                    + '<td>' + sparkCell('total') + '</td>'
+                    + '<td></td><td></td>'
+                    + '<td>' + sparkCell('ratio') + '</td>'
+                    + '<td>' + sparkCell('qual') + '</td>'
+                    + '<td></td>'
+                    + '<td>' + sparkCell('defectRate') + '</td></tr>';
+            }
             h += '</tbody></table></div>';
-            h += '<div id="manalysis-phase-chart"></div>';   // v1.30.366：阶段比较分组柱状图容器
             tEl.innerHTML = h;
-            renderPhaseChart(rows);                           // v1.30.366：图表数据直接复用表格 rows，口径一致
-        }
-
-        // v1.30.366：阶段比较分组柱状图——按旬分组，4 指标并排：
-        //   可入库总方量(方, 左轴 y) + 外贸占比/合格率/不良率(%, 右轴 y1)；量纲不同故双轴。
-        //   数据直接复用 renderPhaseComparison 算好的 rows（total/ratio/qual/defectRate），不重复取数。
-        function renderPhaseChart(rows) {
-            disposeAnalysisChart('manalysisPhase');
-            const el = document.getElementById('manalysis-phase-chart');
-            if (!el) return;
-            if (!rows || rows.length === 0) { el.innerHTML = ''; return; }
-            const labels = rows.map(r => MANALYSIS_PHASE_NAMES[r.i]);
-            const bar = { borderRadius: 3, maxBarThickness: 34, barPercentage: 0.72, categoryPercentage: 0.82 };
-            el.innerHTML = '<div class="analysis-chart-wrap"><canvas id="manalysis-phase-canvas"></canvas></div>';
-            const ctx = document.getElementById('manalysis-phase-canvas');
-            if (!ctx || typeof Chart === 'undefined') return;
-            _analysisCharts['manalysisPhase'] = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [
-                        Object.assign({ type: 'bar', label: '可入库总方量(方)', data: rows.map(r => r.total), backgroundColor: '#5b9bd5', yAxisID: 'y' }, bar),
-                        Object.assign({ type: 'bar', label: '外贸占比(%)', data: rows.map(r => r.ratio), backgroundColor: '#ed7d31', yAxisID: 'y1' }, bar),
-                        Object.assign({ type: 'bar', label: '合格率(%)', data: rows.map(r => r.qual), backgroundColor: '#70ad47', yAxisID: 'y1' }, bar),
-                        Object.assign({ type: 'bar', label: '不良率(%)', data: rows.map(r => r.defectRate), backgroundColor: '#c0504d', yAxisID: 'y1' }, bar)
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: {
-                        legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
-                        tooltip: { callbacks: { label: function (c) { return c.dataset.label + '：' + (c.parsed.y === null ? '—' : c.parsed.y); } } }
-                    },
-                    scales: {
-                        x: { grid: { display: false } },
-                        y: { type: 'linear', position: 'left', title: { display: true, text: '可入库总方量(方)', font: { size: 11 } }, beginAtZero: true },
-                        y1: { type: 'linear', position: 'right', title: { display: true, text: '占比 / 合格率 / 不良率(%)', font: { size: 11 } }, grid: { drawOnChartArea: false }, beginAtZero: true }
-                    }
-                }
-            });
         }
 
         // v1.30.341：阶段比较「可入库总方量」已改自动取数，原手输入口 onPhaseTotalEdit 移除；
@@ -8896,7 +8870,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.366';
+        const APP_VERSION = 'v1.30.367';
 
         function forceRefresh() {
             if ('caches' in window) {
