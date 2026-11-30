@@ -2468,7 +2468,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.367</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.368</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -6283,7 +6283,7 @@
         // v1.30.218：改用 Canvas 2D 直接绘制成 2 倍尺寸 PNG <img>（函数名沿用 sparklineSvg，调用处不变）。
         // 原因：内联 SVG 在 PDF 导出（html2canvas 序列化）和 iOS Safari 上文字/图形渲染不稳定，备注会被裁掉或糊掉；
         // Canvas fillText/线条所有浏览器行为一致，屏幕显示与 PDF 导出同源，彻底消除「显示不全」。
-        function sparklineSvg(vals, base, baseText) {
+        function sparklineSvg(vals, base, baseText, withBars) {
             if (!vals || vals.length < 1) return '';
             const W = 88, H = 30, P = 4, LW = 17; // LW＝右侧标签预留宽度，图形区止步于此
             const PR = W - LW; // 图形区右边界，基准线到 PR 为止，标签从 PR 之后开始
@@ -6300,6 +6300,15 @@
             const ctx = cv.getContext('2d');
             if (!ctx) return '';  // v1.30.367：无 canvas 上下文（如 jsdom/受限环境）时跳过迷你图，不阻断表格渲染
             ctx.scale(S, S);
+            // v1.30.368：叠加柱状图（可选）——淡蓝半透明柱，柱高按 lo~hi 相对比例从底部起，折线画在其上
+            if (withBars) {
+                ctx.fillStyle = 'rgba(91,155,213,0.38)';
+                const bw = Math.max(3, slot * 0.5);
+                vals.forEach((v, i) => {
+                    const cx = P + slot * (i + 0.5), cy = yOf(v);
+                    ctx.fillRect(cx - bw / 2, cy, bw, bottom - cy);
+                });
+            }
             // 折线（中性灰连接各月数据点）
             ctx.strokeStyle = '#555';
             ctx.lineWidth = 1.25;
@@ -7397,19 +7406,16 @@
             const tSort = (1 - tDRate) > 0 ? tWh / (1 - tDRate) : null;
             const tTotal = manalysisPhaseWarehouse(allRecs, domAll);
             h += `<tr class="analysis-total"><td>合计</td><td id="phase-total-sum">${fmtNum(tTotal)}</td><td>${tSort === null ? '—' : fmtNum(tSort)}</td><td>${fmtNum(tWh)}</td><td id="phase-ratio-sum">${tTotal > 0 ? fmtPct(tWh / tTotal * 100) : '—'}</td><td>${fmtPct(tSum.产量 > 0 ? (tSum.合格 || 0) / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.修补 / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.不良 / tSum.产量 * 100 : 0)}</td></tr>`;
-            // v1.30.367：各指标内的小走势图（参考「月度产量质量」表格的走势行）——
-            //   每指标列一张迷你折线图，上/中/下旬三点连线，灰色虚线＝该指标均值基准；高于均值红、低于均值绿。
-            //   仅 4 个指标出图（可入库总方量/外贸占比/合格率/不良率），其余列留空；不足 2 个阶段不出图。
+            // v1.30.368：覆盖全部 7 个指标列；每格「柱状图+走势图」叠加迷你图——
+            //   淡蓝柱表示各旬数值，中性灰折线连出走势，灰色虚线＝该指标均值基准；高于均值红点、低于均值绿点。
+            //   不足 2 个阶段不出图（无趋势可比）。
             if (rows.length >= 2) {
                 const avgOf = k => rows.reduce((acc, r) => acc + (r[k] || 0), 0) / rows.length;
-                const sparkCell = k => sparklineSvg(rows.map(r => r[k] || 0), avgOf(k), '均值');
+                const sparkCell = k => sparklineSvg(rows.map(r => r[k] || 0), avgOf(k), '均值', true);
+                const phaseSparkKeys = ['total', 'sortQty', 'warehouse', 'ratio', 'qual', 'repairRate', 'defectRate'];
                 h += '<tr class="analysis-spark-row"><td>走势</td>'
-                    + '<td>' + sparkCell('total') + '</td>'
-                    + '<td></td><td></td>'
-                    + '<td>' + sparkCell('ratio') + '</td>'
-                    + '<td>' + sparkCell('qual') + '</td>'
-                    + '<td></td>'
-                    + '<td>' + sparkCell('defectRate') + '</td></tr>';
+                    + phaseSparkKeys.map(k => '<td>' + sparkCell(k) + '</td>').join('')
+                    + '</tr>';
             }
             h += '</tbody></table></div>';
             tEl.innerHTML = h;
@@ -8870,7 +8876,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.367';
+        const APP_VERSION = 'v1.30.368';
 
         function forceRefresh() {
             if ('caches' in window) {
