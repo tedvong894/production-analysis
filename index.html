@@ -2468,7 +2468,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.365</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.366</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -7348,6 +7348,7 @@
                 : '暂无月份数据。';
             const domAll = getManalysisDomesticRecords(monthName);
             if (allRecs.length === 0 && domAll.length === 0) {
+                disposeAnalysisChart('manalysisPhase');   // v1.30.366：无数据时销毁旧阶段图，避免残留
                 tEl.innerHTML = '<div class="analysis-empty">' + emptyTip + '</div>';
                 return;
             }
@@ -7394,7 +7395,50 @@
             const tTotal = manalysisPhaseWarehouse(allRecs, domAll);
             h += `<tr class="analysis-total"><td>合计</td><td id="phase-total-sum">${fmtNum(tTotal)}</td><td>${tSort === null ? '—' : fmtNum(tSort)}</td><td>${fmtNum(tWh)}</td><td id="phase-ratio-sum">${tTotal > 0 ? fmtPct(tWh / tTotal * 100) : '—'}</td><td>${fmtPct(tSum.产量 > 0 ? (tSum.合格 || 0) / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.修补 / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.不良 / tSum.产量 * 100 : 0)}</td></tr>`;
             h += '</tbody></table></div>';
+            h += '<div id="manalysis-phase-chart"></div>';   // v1.30.366：阶段比较分组柱状图容器
             tEl.innerHTML = h;
+            renderPhaseChart(rows);                           // v1.30.366：图表数据直接复用表格 rows，口径一致
+        }
+
+        // v1.30.366：阶段比较分组柱状图——按旬分组，4 指标并排：
+        //   可入库总方量(方, 左轴 y) + 外贸占比/合格率/不良率(%, 右轴 y1)；量纲不同故双轴。
+        //   数据直接复用 renderPhaseComparison 算好的 rows（total/ratio/qual/defectRate），不重复取数。
+        function renderPhaseChart(rows) {
+            disposeAnalysisChart('manalysisPhase');
+            const el = document.getElementById('manalysis-phase-chart');
+            if (!el) return;
+            if (!rows || rows.length === 0) { el.innerHTML = ''; return; }
+            const labels = rows.map(r => MANALYSIS_PHASE_NAMES[r.i]);
+            const bar = { borderRadius: 3, maxBarThickness: 34, barPercentage: 0.72, categoryPercentage: 0.82 };
+            el.innerHTML = '<div class="analysis-chart-wrap"><canvas id="manalysis-phase-canvas"></canvas></div>';
+            const ctx = document.getElementById('manalysis-phase-canvas');
+            if (!ctx || typeof Chart === 'undefined') return;
+            _analysisCharts['manalysisPhase'] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        Object.assign({ type: 'bar', label: '可入库总方量(方)', data: rows.map(r => r.total), backgroundColor: '#5b9bd5', yAxisID: 'y' }, bar),
+                        Object.assign({ type: 'bar', label: '外贸占比(%)', data: rows.map(r => r.ratio), backgroundColor: '#ed7d31', yAxisID: 'y1' }, bar),
+                        Object.assign({ type: 'bar', label: '合格率(%)', data: rows.map(r => r.qual), backgroundColor: '#70ad47', yAxisID: 'y1' }, bar),
+                        Object.assign({ type: 'bar', label: '不良率(%)', data: rows.map(r => r.defectRate), backgroundColor: '#c0504d', yAxisID: 'y1' }, bar)
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+                        tooltip: { callbacks: { label: function (c) { return c.dataset.label + '：' + (c.parsed.y === null ? '—' : c.parsed.y); } } }
+                    },
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { type: 'linear', position: 'left', title: { display: true, text: '可入库总方量(方)', font: { size: 11 } }, beginAtZero: true },
+                        y1: { type: 'linear', position: 'right', title: { display: true, text: '占比 / 合格率 / 不良率(%)', font: { size: 11 } }, grid: { drawOnChartArea: false }, beginAtZero: true }
+                    }
+                }
+            });
         }
 
         // v1.30.341：阶段比较「可入库总方量」已改自动取数，原手输入口 onPhaseTotalEdit 移除；
@@ -8852,7 +8896,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.365';
+        const APP_VERSION = 'v1.30.366';
 
         function forceRefresh() {
             if ('caches' in window) {
