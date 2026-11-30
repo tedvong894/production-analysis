@@ -2468,7 +2468,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.371</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.372</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -7160,7 +7160,20 @@
             });
             // v1.30.354：下线天数 = 4 规格合计下线量 > 0 的天数（全部产品下线量为 0 的天不计）
             const offlineDays = totalData.filter(v => (v || 0) > 0).length;
-            el.innerHTML = '<div class="analysis-chart-stat">下线天数：<b>' + offlineDays + '</b> 天</div>'
+            // v1.30.372：均值统计——分母统一取有下线天数（无产量日期不计入）
+            //   每日下线量均值     = 有下线日期的 4 规格合计下线量 / 有下线天数
+            //   每日外贸下线量均值 = 有下线日期的 50板+75板下线量 / 有下线天数（同分母，便于对比外贸占比）
+            let dailySum = 0, foreignSum = 0;
+            totalData.forEach((v, i) => {
+                if (v === null || v === undefined || v <= 0) return; // 无产量日期跳过
+                dailySum += v;
+                foreignSum += (specData['50板'][i] || 0) + (specData['75板'][i] || 0);
+            });
+            const dailyAvg = offlineDays ? dailySum / offlineDays : 0;
+            const foreignAvg = offlineDays ? foreignSum / offlineDays : 0;
+            el.innerHTML = '<div class="analysis-chart-stat">下线天数：<b>' + offlineDays + '</b> 天'
+                + '　每日下线量均值：<b>' + dailyAvg.toFixed(1) + '</b> 方'
+                + '　每日外贸下线量均值：<b>' + foreignAvg.toFixed(1) + '</b> 方</div>'
                 + '<div class="analysis-chart-wrap"><canvas id="manalysis-offline-canvas"></canvas></div>';
             const ctx = document.getElementById('manalysis-offline-canvas');
             if (!ctx) return;
@@ -8865,7 +8878,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.371';
+        const APP_VERSION = 'v1.30.372';
 
         function forceRefresh() {
             if ('caches' in window) {
