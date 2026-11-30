@@ -2468,7 +2468,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.372</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.373</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -7034,7 +7034,7 @@
                         byDay[d].push(r);
                     });
                     const days = Object.keys(byDay).map(Number).sort((a, b) => a - b);
-                    const wh50 = [], wh75 = [], q50 = [], q75 = [];
+                    const wh50 = [], wh75 = [], q50 = [], q75 = [], sortQtyByDay = [];
                     days.forEach(d => {
                         const s50 = manalysisSum(byDay[d], '50板');
                         const s75 = manalysisSum(byDay[d], '75板');
@@ -7042,9 +7042,16 @@
                         wh75.push(safeGood(s75.产量, s75.不良));
                         q50.push(s50.产量 > 0 ? (s50.合格 || 0) / s50.产量 * 100 : null);
                         q75.push(s75.产量 > 0 ? (s75.合格 || 0) / s75.产量 * 100 : null);
+                        // v1.30.373：当日分拣量=50板+75板 分拣量（与上图同源，已剔除修正行）
+                        sortQtyByDay.push((parseFloat(s50.产量) || 0) + (parseFloat(s75.产量) || 0));
                     });
+                    // v1.30.373：平均每日分拣量 = 分拣量>0 日期的分拣量合计 / 分拣量>0 天数（为 0 的天不计入分母）
+                    const activeSortDays = sortQtyByDay.filter(v => v > 0);
+                    const avgSortQty = activeSortDays.length
+                        ? activeSortDays.reduce((a, b) => a + b, 0) / activeSortDays.length : 0;
                     // v1.30.354：分拣天数 = 有外贸分拣记录的天数（recs 已剔除黄色修正行）
-                    cEl.innerHTML = '<div class="analysis-chart-stat">分拣天数：<b>' + days.length + '</b> 天</div>'
+                    cEl.innerHTML = '<div class="analysis-chart-stat">分拣天数：<b>' + days.length + '</b> 天'
+                        + '　平均每日分拣量：<b>' + avgSortQty.toFixed(1) + '</b> 方</div>'
                         + '<div class="analysis-chart-wrap"><canvas id="manalysis-yield-canvas"></canvas></div>';
                     const mctx = document.getElementById('manalysis-yield-canvas');
                     if (mctx) {
@@ -8878,7 +8885,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.372';
+        const APP_VERSION = 'v1.30.373';
 
         function forceRefresh() {
             if ('caches' in window) {
