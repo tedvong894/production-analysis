@@ -2468,7 +2468,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.370</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.371</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -6345,87 +6345,6 @@
             return `<img class="spark" width="${W}" height="${H}" src="${cv.toDataURL('image/png')}" alt="">`;
         }
 
-        // v1.30.369：阶段比较专用「完整 xy 坐标」迷你图——固定上/中/下 3 个柱位与折线节点。
-        //   x 轴从 0 起（画 L 形坐标轴：左竖线 + 底横线），y 轴从 0 起按指标灵活定上限（百分比封顶 100%）。
-        //   无数据的旬留空柱位、折线断开，但 x 轴仍显示该阶段（上/中/下），均值虚线保留。
-        function phaseSparkYMax(v, isPct) {
-            if (isPct) return 100;
-            const m = Math.max(0, v || 0);
-            if (m <= 0) return 1;
-            const exp = Math.floor(Math.log10(m));
-            const f = m / Math.pow(10, exp);
-            const nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
-            return nf * Math.pow(10, exp);
-        }
-        // v1.30.370：mode='bar' 纯柱状（产量类）；mode='line' 纯折线（百分比类）。均值线两类都保留。
-        function phaseSparkline(vals, yMax, base, baseText, mode) {
-            const W = 96, H = 38, LP = 19, RP = 3, TP = 5, BP = 11;
-            const x0 = LP, x1 = W - RP, y0 = H - BP, yTop = TP;
-            const row = Array.isArray(vals) ? vals : [];
-            const data = [row[0], row[1], row[2]]; // 固定 3 个阶段：上/中/下
-            const S = 2;
-            const cv = document.createElement('canvas');
-            cv.width = W * S; cv.height = H * S;
-            const ctx = cv.getContext('2d');
-            if (!ctx) return '';
-            ctx.scale(S, S);
-            const yOf = v => y0 - (Math.max(0, Math.min(yMax, v)) / yMax) * (y0 - yTop);
-            const slot = (x1 - x0) / 3;
-            const cxOf = i => x0 + slot * (i + 0.5);
-            const has = v => v !== null && v !== undefined && !isNaN(v);
-            const isBar = mode === 'bar';
-            // 坐标轴：x 基准 0（底部横线）+ y 轴（左侧竖线）
-            ctx.strokeStyle = '#b8bec6'; ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(x0, yTop); ctx.lineTo(x0, y0); ctx.lineTo(x1, y0); ctx.stroke();
-            // y 轴刻度：顶部上限 + 原点 0
-            ctx.fillStyle = '#888'; ctx.font = '7px -apple-system, "PingFang SC", Arial, sans-serif';
-            ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-            ctx.fillText(String(yMax), x0 - 2, yTop - 1);
-            ctx.textBaseline = 'bottom'; ctx.fillText('0', x0 - 2, y0);
-            // 产量类：纯柱状（3 柱位，无数据留空）；百分比类：不画柱
-            if (isBar) {
-                const bw = Math.min(12, slot * 0.52);
-                ctx.fillStyle = 'rgba(91,155,213,0.42)';
-                data.forEach((v, i) => {
-                    if (!has(v)) return;
-                    const cy = yOf(v);
-                    ctx.fillRect(cxOf(i) - bw / 2, cy, bw, y0 - cy);
-                });
-            }
-            // 均值虚线（贯穿绘图区，两类都保留）
-            if (has(base)) {
-                const yb = yOf(base);
-                ctx.strokeStyle = '#9aa0a6'; ctx.lineWidth = 1; ctx.setLineDash([3, 2]);
-                ctx.beginPath(); ctx.moveTo(x0, yb); ctx.lineTo(x1, yb); ctx.stroke(); ctx.setLineDash([]);
-                if (baseText) {
-                    ctx.fillStyle = '#888'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-                    ctx.fillText(baseText, x1, yb - 1);
-                }
-            }
-            // 百分比类：纯折线（连接非空阶段点，缺失旬断开）；产量类：不画折线
-            if (!isBar) {
-                ctx.strokeStyle = '#555'; ctx.lineWidth = 1.25;
-                ctx.beginPath();
-                let started = false;
-                data.forEach((v, i) => {
-                    if (!has(v)) { started = false; return; }
-                    const cx = cxOf(i), cy = yOf(v);
-                    if (!started) { ctx.moveTo(cx, cy); started = true; } else ctx.lineTo(cx, cy);
-                });
-                ctx.stroke();
-                // 数据点：高于均值红、低于均值绿、等于灰
-                data.forEach((v, i) => {
-                    if (!has(v)) return;
-                    ctx.fillStyle = has(base) ? (v > base ? '#c0392b' : (v < base ? '#2d8a5a' : '#9aa0a6')) : '#9aa0a6';
-                    ctx.beginPath(); ctx.arc(cxOf(i), yOf(v), 2, 0, Math.PI * 2); ctx.fill();
-                });
-            }
-            // x 轴标签：上/中/下（固定 3 阶段）
-            ctx.fillStyle = '#666'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-            ['上', '中', '下'].forEach((t, i) => ctx.fillText(t, cxOf(i), H - 1));
-            return `<img class="spark" width="${W}" height="${H}" src="${cv.toDataURL('image/png')}" alt="">`;
-        }
-
         function renderAnalysis() {
             const allMonths = getAnalysisMonths();
             updateAnalysisMonthBtn();
@@ -7487,30 +7406,6 @@
             const tSort = (1 - tDRate) > 0 ? tWh / (1 - tDRate) : null;
             const tTotal = manalysisPhaseWarehouse(allRecs, domAll);
             h += `<tr class="analysis-total"><td>合计</td><td id="phase-total-sum">${fmtNum(tTotal)}</td><td>${tSort === null ? '—' : fmtNum(tSort)}</td><td>${fmtNum(tWh)}</td><td id="phase-ratio-sum">${tTotal > 0 ? fmtPct(tWh / tTotal * 100) : '—'}</td><td>${fmtPct(tSum.产量 > 0 ? (tSum.合格 || 0) / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.修补 / tSum.产量 * 100 : 0)}</td><td>${fmtPct(tSum.产量 > 0 ? tSum.不良 / tSum.产量 * 100 : 0)}</td></tr>`;
-            // v1.30.370：产量类纯柱状、百分比类纯折线；y 轴上限按指标指定，均值线保留。
-            if (rows.length >= 2) {
-                const phaseSparkCfg = {
-                    total:      { mode: 'bar',  pct: false },   // 可入库总方量
-                    sortQty:    { mode: 'bar',  pct: false },   // 外贸分拣量
-                    warehouse:  { mode: 'bar',  pct: false },   // 外贸可入库产量
-                    ratio:      { mode: 'line', pct: true, cap: 100 }, // 外贸占比
-                    qual:       { mode: 'line', pct: true, cap: 100 }, // 合格率
-                    repairRate: { mode: 'line', pct: true, cap: 50  }, // 修补率
-                    defectRate: { mode: 'line', pct: true, cap: 15  }  // 不良率
-                };
-                const sparkCell = k => {
-                    const cfg = phaseSparkCfg[k];
-                    const vals = [null, null, null];
-                    rows.forEach(r => { const v = r[k]; vals[r.i] = (v === null || v === undefined) ? null : (Number(v) || 0); });
-                    const present = vals.filter(v => v !== null && !isNaN(v));
-                    const base = present.length ? present.reduce((a, b) => a + b, 0) / present.length : 0;
-                    const yMax = cfg.pct ? cfg.cap : phaseSparkYMax(Math.max.apply(null, present.concat([0])) * 1.05, false);
-                    return phaseSparkline(vals, yMax, base, '均值', cfg.mode);
-                };
-                h += '<tr class="analysis-spark-row"><td>走势</td>'
-                    + Object.keys(phaseSparkCfg).map(k => '<td>' + sparkCell(k) + '</td>').join('')
-                    + '</tr>';
-            }
             h += '</tbody></table></div>';
             tEl.innerHTML = h;
         }
@@ -8970,7 +8865,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.370';
+        const APP_VERSION = 'v1.30.371';
 
         function forceRefresh() {
             if ('caches' in window) {
