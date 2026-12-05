@@ -2464,11 +2464,17 @@
             <div class="analysis-card-title"><span class="idx">4</span>阶段比较</div>
             <div id="manalysis-phase-table"></div>
         </div>
+
+        <!-- 指标5：外贸板质量与气温对照（2026年10月/11月，浙江绍兴齐贤街道壶瓶山路，日均气温） -->
+        <div class="analysis-card" id="manalysis-weather-card">
+            <div class="analysis-card-title"><span class="idx">5</span>外贸板质量 · 气温对照（10月 / 11月）</div>
+            <div id="manalysis-weather-chart"></div>
+        </div>
     </div>
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.373</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.374</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -7104,6 +7110,81 @@
             renderPhaseComparison();
             // 指标3：团队扣款占比趋势（v1.30.285）
             renderTeamDeductionTrend();
+            // v1.30.374：外贸板质量与气温对照（固定 10/11 月，不受顶部分析月份影响）
+            renderWeatherQualityChart();
+        }
+
+        // ===== v1.30.374：外贸板质量变化 vs 气温（浙江绍兴齐贤街道壶瓶山路）=====
+        // 气温：Open-Meteo 历史再分析数据，坐标 30.10N/120.47E，daily=temperature_2m_mean（日均气温，℃），
+        //       时区 Asia/Shanghai。已固化到代码，离线可用、不依赖联网。
+        // 质量：aria 取该月「月度产量质量」每日明细 50板+75板（已剔除黄色修正行），
+        //       总体合格率 = 合格合计 / 分拣量合计 × 100（与 app 现有口径一致）；无数据日给 null 断线。
+        const QA_TEMP_OCT = [22.1,20.9,21.1,19.6,19.4,17.7,18.0,19.3,20.1,20.8,21.1,20.6,21.7,20.9,20.0,22.0,24.9,25.7,22.9,24.6,18.9,17.5,18.4,18.2,20.5,18.6,17.9,16.2,18.8,19.2,19.1];
+        const QA_TEMP_NOV = [19.9,16.5,15.5,17.1,17.0,16.0,16.9,16.0,11.1,8.8,11.9,16.1,17.3,18.1,16.7,16.3,14.5,12.5,9.0,8.7,8.8,10.8,13.1,10.2,8.0,12.9,13.3,12.1,10.6,14.7];
+        function renderWeatherQualityChart() {
+            const el = document.getElementById('manalysis-weather-chart');
+            if (!el) return;
+            // v1.30.374：10月、11月分别统计、分别出图；x 轴天数与各月实际天数一致（10月31天 / 11月30天）
+            const months = [
+                { id: 'oct', key: '2026年10月', label: '2026年10月', temps: QA_TEMP_OCT },
+                { id: 'nov', key: '2026年11月', label: '2026年11月', temps: QA_TEMP_NOV }
+            ];
+            const series = months.map(m => {
+                const yk = findYieldMonthKey(m.key);
+                const ym = (yk && yieldData.months[yk]) || {};
+                const allRecs = ((ym.records || []).filter(r => r && (r.spec === '50板' || r.spec === '75板')))
+                    .sort((a, b) => (parseInt(a.date, 10) || 0) - (parseInt(b.date, 10) || 0));
+                const daySeq = {};
+                const recs = allRecs.filter(r => (daySeq[r.date] = (daySeq[r.date] || 0) + 1) <= 2); // 第3条起=黄色修正行，剔除
+                const byDay = {};
+                recs.forEach(r => {
+                    const d = parseInt(r.date, 10) || 0;
+                    if (!byDay[d]) byDay[d] = [];
+                    byDay[d].push(r);
+                });
+                const qual = m.temps.map((_, i) => {
+                    const rs = byDay[i + 1];
+                    if (!rs || rs.length === 0) return null;
+                    const s = manalysisSum(rs, null);
+                    return s.产量 > 0 ? Math.round((s.合格 || 0) / s.产量 * 1000) / 10 : null;
+                });
+                return { m: m, qual: qual, dataDays: qual.filter(v => v !== null).length };
+            });
+            let html = '<div class="analysis-chart-stat">外贸板总体合格率 = 50板+75板合格合计 ÷ 分拣量合计；气温 = 浙江绍兴齐贤街道壶瓶山路当日日均气温（℃）。10月、11月分别统计，无分拣数据的日期合格率断线。</div>';
+            series.forEach(s => {
+                html += '<div class="analysis-sub-label" style="margin-top:10px;">' + s.m.label
+                    + '　有质量数据：<b>' + s.dataDays + '</b> 天</div>'
+                    + '<div class="analysis-chart-wrap"><canvas id="weather-canvas-' + s.m.id + '"></canvas></div>';
+            });
+            el.innerHTML = html;
+            series.forEach(s => {
+                const key = 'weather' + (s.m.id === 'oct' ? 'Oct' : 'Nov');
+                disposeAnalysisChart(key);
+                const cv = document.getElementById('weather-canvas-' + s.m.id);
+                if (!cv || typeof Chart === 'undefined') return;
+                const labels = s.m.temps.map((_, i) => (i + 1) + '日');
+                _analysisCharts[key] = new Chart(cv, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            { type: 'line', label: '外贸板总体合格率(%)', data: s.qual, borderColor: '#2e7d32', backgroundColor: '#2e7d32', borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 5, fill: false, tension: 0.15, spanGaps: false, yAxisID: 'y' },
+                            { type: 'line', label: '日均气温(℃)', data: s.m.temps, borderColor: '#c0753b', backgroundColor: '#c0753b', borderWidth: 2, pointRadius: 2, pointHoverRadius: 4, fill: false, tension: 0.2, yAxisID: 'y1' }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: { legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } } },
+                        scales: {
+                            x: { grid: { display: false } },
+                            y: { type: 'linear', position: 'left', title: { display: true, text: '合格率(%)', font: { size: 11 } }, beginAtZero: true, max: 100 },
+                            y1: { type: 'linear', position: 'right', title: { display: true, text: '日均气温(℃)', font: { size: 11 } }, grid: { drawOnChartArea: false } }
+                        }
+                    }
+                });
+            });
         }
 
         // ===== 指标2：每日下线明细图（v1.30.346 新增，v1.30.347 拆为独立卡片） =====
@@ -8885,7 +8966,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.373';
+        const APP_VERSION = 'v1.30.374';
 
         function forceRefresh() {
             if ('caches' in window) {
