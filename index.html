@@ -2474,7 +2474,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.374</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.375</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -7110,11 +7110,11 @@
             renderPhaseComparison();
             // 指标3：团队扣款占比趋势（v1.30.285）
             renderTeamDeductionTrend();
-            // v1.30.374：外贸板质量与气温对照（固定 10/11 月，不受顶部分析月份影响）
+            // v1.30.375：外贸板质量与气温对照（固定 10/11 月，不受顶部分析月份影响）
             renderWeatherQualityChart();
         }
 
-        // ===== v1.30.374：外贸板质量变化 vs 气温（浙江绍兴齐贤街道壶瓶山路）=====
+        // ===== v1.30.375：外贸板质量变化 vs 气温（浙江绍兴齐贤街道壶瓶山路）=====
         // 气温：Open-Meteo 历史再分析数据，坐标 30.10N/120.47E，daily=temperature_2m_mean（日均气温，℃），
         //       时区 Asia/Shanghai。已固化到代码，离线可用、不依赖联网。
         // 质量：aria 取该月「月度产量质量」每日明细 50板+75板（已剔除黄色修正行），
@@ -7124,7 +7124,7 @@
         function renderWeatherQualityChart() {
             const el = document.getElementById('manalysis-weather-chart');
             if (!el) return;
-            // v1.30.374：10月、11月分别统计、分别出图；x 轴天数与各月实际天数一致（10月31天 / 11月30天）
+            // v1.30.375：10月、11月分别统计、分别出图；x 轴天数与各月实际天数一致（10月31天 / 11月30天）
             const months = [
                 { id: 'oct', key: '2026年10月', label: '2026年10月', temps: QA_TEMP_OCT },
                 { id: 'nov', key: '2026年11月', label: '2026年11月', temps: QA_TEMP_NOV }
@@ -7142,15 +7142,16 @@
                     if (!byDay[d]) byDay[d] = [];
                     byDay[d].push(r);
                 });
+                // v1.30.375：分拣比下线晚 1 天；气温轴第 i 天（i+1 日）对应分拣日 i+2 日的合格率
                 const qual = m.temps.map((_, i) => {
-                    const rs = byDay[i + 1];
+                    const rs = byDay[i + 2];
                     if (!rs || rs.length === 0) return null;
                     const s = manalysisSum(rs, null);
                     return s.产量 > 0 ? Math.round((s.合格 || 0) / s.产量 * 1000) / 10 : null;
                 });
                 return { m: m, qual: qual, dataDays: qual.filter(v => v !== null).length };
             });
-            let html = '<div class="analysis-chart-stat">外贸板总体合格率 = 50板+75板合格合计 ÷ 分拣量合计；气温 = 浙江绍兴齐贤街道壶瓶山路当日日均气温（℃）。10月、11月分别统计，无分拣数据的日期合格率断线。</div>';
+            let html = '<div class="analysis-chart-stat">外贸板总体合格率 = 50板+75板合格合计 ÷ 分拣量合计；气温 = 浙江绍兴齐贤街道壶瓶山路当日日均气温（℃）。分拣比下线晚 1 天，合格率已按分拣日 −1 天对齐；10月、11月分别统计，无数据日断线。</div>';
             series.forEach(s => {
                 html += '<div class="analysis-sub-label" style="margin-top:10px;">' + s.m.label
                     + '　有质量数据：<b>' + s.dataDays + '</b> 天</div>'
@@ -8966,7 +8967,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.374';
+        const APP_VERSION = 'v1.30.375';
 
         function forceRefresh() {
             if ('caches' in window) {
