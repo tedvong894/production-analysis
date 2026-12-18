@@ -1359,6 +1359,20 @@
                 white-space: nowrap;
             }
         }
+
+        /* ===== v1.30.381：手机/平板底部 dock 增加安全留白，图标整体上移 =====
+           根因：viewport 未开 viewport-fit=cover，iOS 上 env(safe-area-inset-bottom) 实际为 0，
+           图标距屏幕底仅 9px，紧贴 Home 小横条，点 dock 时容易误触小横条触发上滑。
+           修复：底栏至少留 12px（有安全区时取安全区），每个 tab 底部再留 12px。 */
+        @media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+            .tab-bar {
+                padding-bottom: env(safe-area-inset-bottom);
+                padding-bottom: max(env(safe-area-inset-bottom), 12px);
+            }
+            .tab-item {
+                padding-bottom: 12px;
+            }
+        }
     </style>
 </head>
 <body data-page-node-id="fHYynpZhCXRjfEB00ExEHR">
@@ -2487,7 +2501,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.380</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.381</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -8919,7 +8933,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.380';
+        const APP_VERSION = 'v1.30.381';
 
         function forceRefresh() {
             if ('caches' in window) {
