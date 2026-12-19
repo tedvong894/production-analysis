@@ -2501,7 +2501,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.382</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.383</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -2546,8 +2546,7 @@
     </div>
 
     <script src="chart.umd.min.js"></script>
-    <script src="jspdf.umd.min.js"></script>
-    <script src="html2canvas.min.js"></script>
+    <!-- v1.30.383：jspdf / html2canvas 改为导出 PDF 时按需加载（见 ensureExportLibs），冷启动少下载/解析约 563KB -->
     <script>
         // ============ 数据层 ============
         const STORAGE_KEY = 'production_analysis_data';
@@ -8933,7 +8932,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.382';
+        const APP_VERSION = 'v1.30.383';
 
         function forceRefresh() {
             if ('caches' in window) {
@@ -9210,6 +9209,38 @@
             })));
         }
 
+        // v1.30.383：PDF 导出依赖按需加载。
+        //   根因：jspdf(364KB) + html2canvas(199KB) 以前放在 body 顶部同步外链脚本，每次冷启动都要下载并编译
+        //   近 563KB JS（手机端尤其慢），而它们只在「导出 PDF」时才用到。改为首次导出时再加载（走 SW 缓存，离线照样可用）。
+        function _loadScriptOnce(src) {
+            return new Promise(function (resolve, reject) {
+                try {
+                    var s = document.createElement('script');
+                    s.src = src;
+                    s.async = false;
+                    s.onload = function () { resolve(true); };
+                    s.onerror = function () { try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) {} reject(new Error('load failed: ' + src)); };
+                    (document.head || document.documentElement).appendChild(s);
+                } catch (e) { reject(e); }
+            });
+        }
+        let _exportLibsPromise = null;
+        function ensureExportLibs() {
+            if (window.jspdf && window.html2canvas) return Promise.resolve(true);
+            if (_exportLibsPromise) return _exportLibsPromise;
+            _exportLibsPromise = (async function () {
+                try {
+                    if (!window.jspdf) await _loadScriptOnce('jspdf.umd.min.js');
+                    if (!window.html2canvas) await _loadScriptOnce('html2canvas.min.js');
+                    return !!(window.jspdf && window.html2canvas);
+                } catch (e) {
+                    _exportLibsPromise = null;   // 失败清缓存，允许下次重试（如网络恢复后）
+                    return false;
+                }
+            })();
+            return _exportLibsPromise;
+        }
+
         async function generatePDF() {
             const chosen = PDF_PAGES.filter(p => {
                 // 表格级模块：只看子表格实际勾选（模块勾选框仅作全选/全不选开关，不参与判定）
@@ -9220,6 +9251,11 @@
                 return !!(c && c.checked);
             });
             if (!chosen.length) { showToast('请至少勾选一个页面或表格'); return; }
+
+            // v1.30.383：先确保 PDF 组件（jspdf / html2canvas）已加载完成；首次导出会略等一下（组件本地缓存后是毫秒级）
+            let _libsOk = false;
+            try { _libsOk = await ensureExportLibs(); } catch (e) { _libsOk = false; }
+            if (!_libsOk) { try { showToast('PDF 组件未能加载，请检查网络后重试'); } catch (e) {} return; }
 
             closeExportPDFModal();
             showToast('正在生成 PDF…');
@@ -9447,7 +9483,7 @@
         // v1.30.265 起：，而是在顶部弹出「更新提示」横幅，用户点「立即更新」再刷新；
         // 每 60s 自检一次（不必切标签页），录入中不打扰。
         (function () {
-            var _checking = false, _bannerShown = false;
+            var _checking = false, _bannerShown = false, _lastCheck = 0;
             function showUpdateBanner() {
                 if (_bannerShown) return;
                 _bannerShown = true;
@@ -9460,13 +9496,18 @@
             }
             function check() {
                 if (_checking) return;
+                var _now = Date.now();
+                if (_now - _lastCheck < 30000) return;   // v1.30.383：30s 内不重复探测（切回前台/定时器同时触发时只查一次）
                 var ae = document.activeElement;
                 if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) return; // 用户正在录入，跳过
                 _checking = true;
-                fetch('index.html?ts=' + Date.now(), { cache: 'no-store' })
+                _lastCheck = _now;
+                // v1.30.383：以前每次探测都下载整份 index.html（712KB，手机端流量/耗时都很重，且 SW 缓存优先后根本读不到新版）。
+                //   改为只取 sw.js（约 3KB，与 index.html 同步发布的 CACHE_VERSION），对比当前 APP_VERSION。
+                fetch('sw.js?ts=' + _now, { cache: 'no-store' })
                     .then(function (r) { return r && r.ok ? r.text() : ''; })
                     .then(function (txt) {
-                        var m = txt && txt.match(/const APP_VERSION = '([^']+)'/);
+                        var m = txt && txt.match(/const CACHE_VERSION = '([^']+)'/);
                         if (m && m[1] && m[1] !== APP_VERSION) { showUpdateBanner(); }
                     })
                     .catch(function () {})
@@ -10142,12 +10183,26 @@
         function _restrictedNote() {
             return '云端受限·本机正常';
         }
+        // v1.30.383：云端请求统一加超时（默认 12s）。以前 fetch 没有超时，手机端网络到 supabase.co 一旦卡住，
+        //   请求会挂几十秒（甚至更久），任何等它的流程/界面都会被拖住。
+        function sbFetch(url, opts, ms) {
+            const limit = ms || 12000;
+            if (typeof AbortController === 'undefined') return fetch(url, opts);
+            const ctrl = new AbortController();
+            const timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, limit);
+            const o = Object.assign({}, opts || {}, { signal: ctrl.signal });
+            return fetch(url, o).then(function (r) { clearTimeout(timer); return r; }, function (e) {
+                clearTimeout(timer);
+                const aborted = e && (e.name === 'AbortError' || /abort/i.test(String((e && e.message) || '')));
+                throw new Error(aborted ? ('网络超时（' + Math.round(limit / 1000) + 's 无响应）') : ((e && e.message) || String(e)));
+            });
+        }
         async function sbPullBoard(board, keyHex) {
             if (!SYNC.url || !SYNC.anon || !board) throw new Error('未配置');
             const base = SYNC.url.replace(/\/+$/, '');
             const table = SYNC.table || 'workbench_state';
             const url = base + '/rest/v1/' + table + '?id=eq.' + encodeURIComponent(board) + '&select=data,updated_at';
-            const r = await fetch(url, { headers: { apikey: SYNC.anon, Authorization: 'Bearer ' + SYNC.anon, Accept: 'application/json' } });
+            const r = await sbFetch(url, { headers: { apikey: SYNC.anon, Authorization: 'Bearer ' + SYNC.anon, Accept: 'application/json' } });
             if (!r.ok) {
                 if (r.status === 402) _setCloudRestricted(true);
                 throw new Error('HTTP ' + r.status + (r.status === 402 ? '（云端受限，本机数据不受影响）' : ''));
@@ -10164,7 +10219,7 @@
             const table = SYNC.table || 'workbench_state';
             const url = base + '/rest/v1/' + table + '?on_conflict=id';
             const stored = await encryptPayload(payload, keyHex);
-            const r = await fetch(url, {
+            const r = await sbFetch(url, {
                 method: 'POST',
                 headers: {
                     apikey: SYNC.anon, Authorization: 'Bearer ' + SYNC.anon,
@@ -10188,7 +10243,7 @@
             const base = SYNC.url.replace(/\/+$/, '');
             const table = SYNC.table || 'workbench_state';
             const url = base + '/rest/v1/' + table + '?id=eq.' + encodeURIComponent(board) + '&select=updated_at';
-            const r = await fetch(url, { headers: { apikey: SYNC.anon, Authorization: 'Bearer ' + SYNC.anon, Accept: 'application/json' } });
+            const r = await sbFetch(url, { headers: { apikey: SYNC.anon, Authorization: 'Bearer ' + SYNC.anon, Accept: 'application/json' } });
             if (!r.ok) {
                 if (r.status === 402) _setCloudRestricted(true);
                 throw new Error('HTTP ' + r.status + (r.status === 402 ? '（云端受限，本机数据不受影响）' : ''));
@@ -10608,19 +10663,26 @@
         // v1.30.288：老版本的固定 board 是公开可读的，首次用私有标识登录时做一次性搬迁：
         //   老 board 的料 → 私有 board；确认搬成功后清空老 board（否则任何人都还能读到）。
         // 幂等：私有 board 已有数据时只做「清空老 board」；两边都没数据时什么都不做。
+        let _legacyMigrating = false;
         async function migrateLegacyBoardOnce() {
+            if (_legacyMigrating) return;
             const board = getSyncBoard();
             if (!board || !SYNC.enabled || !SYNC.url || !SYNC.anon) return;
             if (board === LEGACY_SYNC_BOARD) return;
             // v1.30.328：已确认搬迁完成的账号，后续登录直接跳过这两笔拉取（省掉手机冷启动的 2 次往返）
             try { if (localStorage.getItem('pa_legacy_migrated_v1') === '1') return; } catch (e) {}
+            _legacyMigrating = true;
+            const markDone = function () { try { localStorage.setItem('pa_legacy_migrated_v1', '1'); } catch (e) {} };
             try {
                 const legacy = await sbPullBoard(LEGACY_SYNC_BOARD);
                 const legacyHasData = payloadHasData(legacy && legacy.data);
                 const mine = await sbPullBoard(board);
                 const mineHasData = payloadHasData(mine && mine.data);
+                // v1.30.383：老 board 已经没有数据 → 直接标记「无需再搬迁」。
+                //   根因：以前只在「本机私有 board 也没数据」时才标记；若私有 board 早已有数据、老 board 已清空，
+                //   标记永远写不上 → 每次打开都白发 2 次跨网请求（手机端慢网时明显拖慢启动）。
+                if (!legacyHasData) { markDone(); return; }
                 if (!mineHasData) {
-                    if (!legacyHasData) { try { localStorage.setItem('pa_legacy_migrated_v1', '1'); } catch (e) {} return; }   // 老 board 已空且不会再产生数据：标记免迁移，后续登录跳过这两次拉取
                     // v1.30.289：只有「已证明是本人」的登录才允许从公开老 board 搬数据，
                     // 否则任何非本人会话都能把公开数据搬进他自己的标识下（这是上一版的漏洞）。
                     if (!_ownerOk) return;
@@ -10630,12 +10692,11 @@
                     const chk = await sbPullBoard(board);
                     if (!payloadHasData(chk && chk.data)) return;   // 没搬成功 → 绝不清老数据
                 }
-                if (legacyHasData) {
-                    // 老数据已安全落到私有 board，把公开行清掉（只留一个搬迁标记）
-                    await sbPushBoard(LEGACY_SYNC_BOARD, { __migrated__: true, at: new Date().toISOString() });
-                    try { localStorage.setItem('pa_legacy_migrated_v1', '1'); } catch (e) {}
-                }
+                // 老数据已安全落到私有 board，把公开行清掉（只留一个搬迁标记）
+                await sbPushBoard(LEGACY_SYNC_BOARD, { __migrated__: true, at: new Date().toISOString() });
+                markDone();
             } catch (e) { /* 网络/密钥异常静默跳过：本次不搬，下次登录再试，绝不因此丢数据 */ }
+            finally { _legacyMigrating = false; }
         }
 
         // 从 localStorage 重建全部内存对象并重渲染（采纳云端后调用）
@@ -10935,9 +10996,19 @@
             }
             if (!_booted) {
                 _booted = true;
-                // v1.30.288：首次用私有标识登录时，先把老「公开 board」的数据搬进来。
-                // 网络异常也照常进应用（catch 兜底），绝不因为搬迁失败而进不去。
-                try { migrateLegacyBoardOnce().then(bootApp, bootApp); } catch (e) { bootApp(); }
+                // v1.30.383：先本地渲染进应用，再在后台做老数据搬迁。
+                //   根因：以前写成 migrateLegacyBoardOnce().then(bootApp)，而该函数会先串行发起 2 次 Supabase 请求，
+                //   且 fetch 没有超时 —— 手机端网络到 supabase.co 慢/卡时，界面就一直停在白屏，要等十几秒甚至更久。
+                //   现在：bootApp() 立即同步执行（纯本地数据，毫秒级），搬迁放到首屏之后异步进行，绝不阻塞打开。
+                bootApp();
+                try {
+                    setTimeout(function () {
+                        try {
+                            var p = migrateLegacyBoardOnce();
+                            if (p && p.catch) p.catch(function () {});
+                        } catch (e) {}
+                    }, 1200);
+                } catch (e) {}
             }
             // v1.30.362：再次登录不再自动拉取；数据只在用户手动点「拉取云端」时同步
         }
