@@ -226,6 +226,9 @@
         .analysis-table td:first-child, .analysis-table th:first-child { text-align: center; }
         .analysis-table.center td { text-align: center; }
         .analysis-table.center th { text-align: center; }
+        /* v1.30.385：经营分析·月度修补费用表（列较多：9 列）：字号略小 + 表头允许换行，宽屏一屏完整显示 */
+        .analysis-table.repair-cost-tbl { font-size: 15px; min-width: 0; }
+        .analysis-table.repair-cost-tbl th { white-space: normal; line-height: 1.3; vertical-align: middle; }
         .analysis-sub-label { font-size: 17px; color: #555; font-weight: 700; margin: 10px 0 4px; }
         /* 团队表现·扣款表：用折线迷你图表达趋势（不用底色） */
         .analysis-legend { font-size: 11px; color: #777; margin: 6px 0 2px; line-height: 1.5; }
@@ -2507,7 +2510,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.384</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.385</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -6428,9 +6431,10 @@
             const domesticQty = round2(rd + rq);
             const foreignFee = round2(foreignQty * REPAIR_PRICE_EXP);
             const domesticFee = round2(domesticQty * REPAIR_PRICE_DOM);
+            const blockFee = round2(rq * REPAIR_PRICE_DOM);   // v1.30.385：砌块修补费用单独列示（砌块修补量 × 30）
             return {
                 r50, r75, foreignQty, foreignFee,
-                rd, rq, domesticQty, domesticFee,
+                rd, rq, blockFee, domesticQty, domesticFee,
                 total: round2(foreignFee + domesticFee)
             };
         }
@@ -7008,28 +7012,29 @@
                     const rRows = repairMonths.map(m => Object.assign({ label: labelOfMonth(m) }, getMonthRepairCost(m.name)));
                     let rh = '<div class="table-scroll"><table class="analysis-table center repair-cost-tbl"><thead><tr>'
                         + '<th>月份</th>'
-                        + '<th>50板修补量</th><th>75板修补量</th><th>外贸修补费用(元)<br><span style="font-weight:400;color:#888;">×35元</span></th>'
-                        + '<th>国内板修补量</th><th>砌块修补量</th><th>国内修补费用(元)<br><span style="font-weight:400;color:#888;">×30元</span></th>'
+                        + '<th>外贸修补量 50板</th><th>外贸修补量 75板</th><th>外贸修补费用(元)<br><span style="font-weight:400;color:#888;">×35元</span></th>'
+                        + '<th>国内板修补量</th><th>砌块修补量</th><th>砌块修补费用(元)<br><span style="font-weight:400;color:#888;">×30元</span></th>'
+                        + '<th>国内修补费用(元)<br><span style="font-weight:400;color:#888;">国内板+砌块 ×30元</span></th>'
                         + '<th>修补费用合计(元)</th>'
                         + '</tr></thead><tbody>';
                     rRows.forEach((r, i) => {
                         rh += `<tr${i === rRows.length - 1 ? ' class="analysis-latest"' : ''}>`
                             + `<td>${r.label}</td>`
                             + `<td>${fmtNum(r.r50)}</td><td>${fmtNum(r.r75)}</td><td>${fmtNum(r.foreignFee)}</td>`
-                            + `<td>${fmtNum(r.rd)}</td><td>${fmtNum(r.rq)}</td><td>${fmtNum(r.domesticFee)}</td>`
+                            + `<td>${fmtNum(r.rd)}</td><td>${fmtNum(r.rq)}</td><td>${fmtNum(r.blockFee)}</td><td>${fmtNum(r.domesticFee)}</td>`
                             + `<td>${fmtNum(r.total)}</td>`
                             + '</tr>';
                     });
-                    const sumKey = ['r50', 'r75', 'foreignFee', 'rd', 'rq', 'domesticFee', 'total'];
+                    const sumKey = ['r50', 'r75', 'foreignFee', 'rd', 'rq', 'blockFee', 'domesticFee', 'total'];
                     const rTotals = {};
                     sumKey.forEach(k => { rTotals[k] = Math.round(rRows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100; });
                     rh += '<tr class="analysis-total"><td>合计</td>'
                         + `<td>${fmtNum(rTotals.r50)}</td><td>${fmtNum(rTotals.r75)}</td><td>${fmtNum(rTotals.foreignFee)}</td>`
-                        + `<td>${fmtNum(rTotals.rd)}</td><td>${fmtNum(rTotals.rq)}</td><td>${fmtNum(rTotals.domesticFee)}</td>`
+                        + `<td>${fmtNum(rTotals.rd)}</td><td>${fmtNum(rTotals.rq)}</td><td>${fmtNum(rTotals.blockFee)}</td><td>${fmtNum(rTotals.domesticFee)}</td>`
                         + `<td>${fmtNum(rTotals.total)}</td>`
                         + '</tr>';
                     rh += '</tbody></table></div>';
-                    rh += '<div class="analysis-legend">口径：修补费用 = 国内修补费用 + 外贸修补费用；国内修补费用 =（国内板修补量 + 砌块修补量）× 30 元；外贸修补费用 =（50板修补量 + 75板修补量）× 35 元。</div>';
+                    rh += '<div class="analysis-legend">口径：修补费用 = 国内修补费用 + 外贸修补费用；国内修补费用 =（国内板修补量 + 砌块修补量）× 30 元（其中砌块部分单列为「砌块修补费用」）；外贸修补费用 =（50板修补量 + 75板修补量）× 35 元。</div>';
                     rpEl.innerHTML = rh;
                 }
             }
@@ -9014,7 +9019,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.384';
+        const APP_VERSION = 'v1.30.385';
 
         function forceRefresh() {
             if ('caches' in window) {
