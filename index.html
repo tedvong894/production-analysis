@@ -2461,6 +2461,12 @@
             </div>
             <div id="analysis-profit-table"></div>
         </div>
+
+        <!-- 指标5：月度修补费用（v1.30.384 临时统计表：4-11月，国内修补费用 + 外贸修补费用） -->
+        <div class="analysis-card" id="analysis-repair-card" data-page-node-id="AnZ4">
+            <div class="analysis-card-title"><span class="idx">5</span>月度修补费用（4-11月）</div>
+            <div id="analysis-repair-table"></div>
+        </div>
     </div>
 
     <!-- 月度分析页：月度内数据分析，分析月份可自由选择历史月份（与其它模块一致），默认取 app 最新月份 -->
@@ -2501,7 +2507,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.383</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.384</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -6392,6 +6398,43 @@
             return `<img class="spark" width="${W}" height="${H}" src="${cv.toDataURL('image/png')}" alt="">`;
         }
 
+        // v1.30.384：月度修补费用（经营分析 · 临时统计表）取数。
+        //   口径（用户指定）：修补费用 = 国内修补费用 + 外贸修补费用
+        //     国内修补费用 =（国内板修补量 + 砌块修补量）× 30 元
+        //     外贸修补费用 =（50板修补量 + 75板修补量）× 35 元
+        //   修补量来源：50板/75板 与经营分析表一致（月度数据优先，无值回退外贸每日明细）；
+        //              国内板/砌块 有每日明细用每日明细累计（与月度数据页自动列一致），否则用月度数据手工值。
+        function getMonthRepairCost(monthName) {
+            const REPAIR_PRICE_DOM = 30, REPAIR_PRICE_EXP = 35;
+            const rec = findMonthlyRecord(monthName);
+            const monthlyRep = spec => parseFloat(rec && rec.data && rec.data['修补'] ? rec.data['修补'][spec] : 0) || 0;
+            const repOf = spec => {
+                if (spec === '50板' || spec === '75板') {
+                    const s = getForeignYieldSpecStats(monthName, spec);
+                    return parseFloat(s && s.修补) || 0;
+                }
+                if (hasDomesticSpec(monthName, spec)) {
+                    const s = getDomesticSpecSummary(monthName, spec);
+                    return parseFloat(s && s.修补) || 0;
+                }
+                return monthlyRep(spec);
+            };
+            const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+            const r50 = round2(repOf('50板'));
+            const r75 = round2(repOf('75板'));
+            const rd = round2(repOf('国内板'));
+            const rq = round2(repOf('砌块'));
+            const foreignQty = round2(r50 + r75);
+            const domesticQty = round2(rd + rq);
+            const foreignFee = round2(foreignQty * REPAIR_PRICE_EXP);
+            const domesticFee = round2(domesticQty * REPAIR_PRICE_DOM);
+            return {
+                r50, r75, foreignQty, foreignFee,
+                rd, rq, domesticQty, domesticFee,
+                total: round2(foreignFee + domesticFee)
+            };
+        }
+
         function renderAnalysis() {
             const allMonths = getAnalysisMonths();
             updateAnalysisMonthBtn();
@@ -6949,6 +6992,45 @@
                     h += `<tr class="analysis-total cum-row"><td>累计</td><td>${fmtNum(cumWarehouse)}</td><td>${toWan(cumRevenue)}</td><td>${revRateFmt(cumShip, cumForeignWh)}</td><td>${bepFmt(cumWarehouse, cumCM, cumFC)}</td><td>${toWan(cumEbit)}</td><td>${cumWarehouse ? fmtNum(cumEbit / cumWarehouse) : '—'}</td><td>${toWan(cumAssess)}</td></tr>`;
                     h += '</tbody></table></div>';
                     pEl.innerHTML = h;
+                }
+            }
+            // ===== 指标5：月度修补费用（4-11月 · 临时统计表，v1.30.384） =====
+            // 不受上方「分析月份」筛选影响：固定展示 4-11 月（按月份取数），方便逐月核对修补费用。
+            const rpEl = document.getElementById('analysis-repair-table');
+            if (rpEl) {
+                const repairMonths = allMonths.filter(m => {
+                    const p = parseMonthName(m.name);
+                    return p && p.month >= 4 && p.month <= 11;
+                });
+                if (!repairMonths.length) {
+                    rpEl.innerHTML = '<div class="analysis-empty">暂无 4-11 月数据。</div>';
+                } else {
+                    const rRows = repairMonths.map(m => Object.assign({ label: labelOfMonth(m) }, getMonthRepairCost(m.name)));
+                    let rh = '<div class="table-scroll"><table class="analysis-table center repair-cost-tbl"><thead><tr>'
+                        + '<th>月份</th>'
+                        + '<th>50板修补量</th><th>75板修补量</th><th>外贸修补费用(元)<br><span style="font-weight:400;color:#888;">×35元</span></th>'
+                        + '<th>国内板修补量</th><th>砌块修补量</th><th>国内修补费用(元)<br><span style="font-weight:400;color:#888;">×30元</span></th>'
+                        + '<th>修补费用合计(元)</th>'
+                        + '</tr></thead><tbody>';
+                    rRows.forEach((r, i) => {
+                        rh += `<tr${i === rRows.length - 1 ? ' class="analysis-latest"' : ''}>`
+                            + `<td>${r.label}</td>`
+                            + `<td>${fmtNum(r.r50)}</td><td>${fmtNum(r.r75)}</td><td>${fmtNum(r.foreignFee)}</td>`
+                            + `<td>${fmtNum(r.rd)}</td><td>${fmtNum(r.rq)}</td><td>${fmtNum(r.domesticFee)}</td>`
+                            + `<td>${fmtNum(r.total)}</td>`
+                            + '</tr>';
+                    });
+                    const sumKey = ['r50', 'r75', 'foreignFee', 'rd', 'rq', 'domesticFee', 'total'];
+                    const rTotals = {};
+                    sumKey.forEach(k => { rTotals[k] = Math.round(rRows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100; });
+                    rh += '<tr class="analysis-total"><td>合计</td>'
+                        + `<td>${fmtNum(rTotals.r50)}</td><td>${fmtNum(rTotals.r75)}</td><td>${fmtNum(rTotals.foreignFee)}</td>`
+                        + `<td>${fmtNum(rTotals.rd)}</td><td>${fmtNum(rTotals.rq)}</td><td>${fmtNum(rTotals.domesticFee)}</td>`
+                        + `<td>${fmtNum(rTotals.total)}</td>`
+                        + '</tr>';
+                    rh += '</tbody></table></div>';
+                    rh += '<div class="analysis-legend">口径：修补费用 = 国内修补费用 + 外贸修补费用；国内修补费用 =（国内板修补量 + 砌块修补量）× 30 元；外贸修补费用 =（50板修补量 + 75板修补量）× 35 元。</div>';
+                    rpEl.innerHTML = rh;
                 }
             }
             // v1.30.332：经营分析各指标「简要分析」块已移除（仅保留驾驶舱「本阶段综合分析」）
@@ -8932,7 +9014,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.383';
+        const APP_VERSION = 'v1.30.384';
 
         function forceRefresh() {
             if ('caches' in window) {
