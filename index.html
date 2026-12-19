@@ -2470,6 +2470,12 @@
             <div class="analysis-card-title"><span class="idx">5</span>月度修补费用（4-11月）</div>
             <div id="analysis-repair-table"></div>
         </div>
+
+        <!-- 指标6：国内板不良方量（v1.30.386 临时统计表：4-11月，国内板 + 砌块 不良方量/不良率） -->
+        <div class="analysis-card" id="analysis-domdefect-card" data-page-node-id="AnZ5">
+            <div class="analysis-card-title"><span class="idx">6</span>国内板不良方量（4-11月）</div>
+            <div id="analysis-domdefect-table"></div>
+        </div>
     </div>
 
     <!-- 月度分析页：月度内数据分析，分析月份可自由选择历史月份（与其它模块一致），默认取 app 最新月份 -->
@@ -2510,7 +2516,7 @@
 
     <!-- 版本信息 -->
     <div class="version-bar" data-page-node-id="1UBBtysdmLvbx2X97eNJY8">
-        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.385</div>
+        <div class="version-tag" data-page-node-id="XoAfvGjxF1thW3lDxZFnw1">版本 v1.30.386</div>
         <div class="sync-chip" id="sync-state" onclick="openSyncPanel()" title="点击打开联网设置">☁️ 本地</div>
     </div>
 
@@ -6439,6 +6445,35 @@
             };
         }
 
+        // v1.30.386：月度国内板/砌块 不良方量（经营分析·指标6 临时统计表，4-11月）
+        //   口径：下线量/不良方量 与「月度产量质量」页自动列一致——有每日明细（domesticRecords）用明细累计，
+        //         无每日明细用月度数据手工值（rec.data['下线量'] / rec.data['不良']）；
+        //         不良率 = 不良方量 ÷ 下线量 × 100。
+        function getMonthDomesticDefect(monthName) {
+            const rec = findMonthlyRecord(monthName);
+            const monthlyVal = (row, spec) => parseFloat(rec && rec.data && rec.data[row] ? rec.data[row][spec] : 0) || 0;
+            const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+            const one = spec => {
+                let out, def;
+                if (hasDomesticSpec(monthName, spec)) {
+                    const sm = getDomesticSpecSummary(monthName, spec);
+                    out = parseFloat(sm && sm.产量) || 0;
+                    def = parseFloat(sm && sm.不良) || 0;
+                } else {
+                    out = monthlyVal('下线量', spec);
+                    def = monthlyVal('不良', spec);
+                }
+                out = round2(out); def = round2(def);
+                return { out: out, defect: def, rate: out > 0 ? def / out * 100 : 0 };
+            };
+            const a = one('国内板');
+            const b = one('砌块');
+            return {
+                domOut: a.out, domDefect: a.defect, domRate: a.rate,
+                blockOut: b.out, blockDefect: b.defect, blockRate: b.rate
+            };
+        }
+
         function renderAnalysis() {
             const allMonths = getAnalysisMonths();
             updateAnalysisMonthBtn();
@@ -7036,6 +7071,47 @@
                     rh += '</tbody></table></div>';
                     rh += '<div class="analysis-legend">口径：修补费用 = 国内修补费用 + 外贸修补费用；国内修补费用 =（国内板修补量 + 砌块修补量）× 30 元（其中砌块部分单列为「砌块修补费用」）；外贸修补费用 =（50板修补量 + 75板修补量）× 35 元。</div>';
                     rpEl.innerHTML = rh;
+                }
+            }
+            // ===== 指标6：国内板不良方量（4-11月 · 临时统计表，v1.30.386） =====
+            // 同指标5：固定展示 4-11 月，不受上方「分析月份」筛选影响。
+            const ddEl = document.getElementById('analysis-domdefect-table');
+            if (ddEl) {
+                const ddMonths = allMonths.filter(m => {
+                    const p = parseMonthName(m.name);
+                    return p && p.month >= 4 && p.month <= 11;
+                });
+                if (!ddMonths.length) {
+                    ddEl.innerHTML = '<div class="analysis-empty">暂无 4-11 月数据。</div>';
+                } else {
+                    const dRows = ddMonths.map(m => Object.assign({ label: labelOfMonth(m) }, getMonthDomesticDefect(m.name)));
+                    let dh = '<div class="table-scroll"><table class="analysis-table center dom-defect-tbl"><thead><tr>'
+                        + '<th>月份</th>'
+                        + '<th>国内板下线量</th><th>国内板不良方量</th><th>国内板不良率</th>'
+                        + '<th>砌块下线量</th><th>砌块不良方量</th><th>砌块不良率</th>'
+                        + '</tr></thead><tbody>';
+                    dRows.forEach((r, i) => {
+                        dh += `<tr${i === dRows.length - 1 ? ' class="analysis-latest"' : ''}>`
+                            + `<td>${r.label}</td>`
+                            + `<td>${fmtNum(r.domOut)}</td><td>${fmtNum(r.domDefect)}</td><td>${fmtPct(r.domRate)}</td>`
+                            + `<td>${fmtNum(r.blockOut)}</td><td>${fmtNum(r.blockDefect)}</td><td>${fmtPct(r.blockRate)}</td>`
+                            + '</tr>';
+                    });
+                    const dSum = { domOut: 0, domDefect: 0, blockOut: 0, blockDefect: 0 };
+                    dRows.forEach(r => {
+                        dSum.domOut += Number(r.domOut) || 0; dSum.domDefect += Number(r.domDefect) || 0;
+                        dSum.blockOut += Number(r.blockOut) || 0; dSum.blockDefect += Number(r.blockDefect) || 0;
+                    });
+                    Object.keys(dSum).forEach(k => { dSum[k] = Math.round(dSum[k] * 100) / 100; });
+                    const dSumDomRate = dSum.domOut > 0 ? dSum.domDefect / dSum.domOut * 100 : 0;
+                    const dSumBlockRate = dSum.blockOut > 0 ? dSum.blockDefect / dSum.blockOut * 100 : 0;
+                    dh += '<tr class="analysis-total"><td>合计</td>'
+                        + `<td>${fmtNum(dSum.domOut)}</td><td>${fmtNum(dSum.domDefect)}</td><td>${fmtPct(dSumDomRate)}</td>`
+                        + `<td>${fmtNum(dSum.blockOut)}</td><td>${fmtNum(dSum.blockDefect)}</td><td>${fmtPct(dSumBlockRate)}</td>`
+                        + '</tr>';
+                    dh += '</tbody></table></div>';
+                    dh += '<div class="analysis-legend">口径：不良方量取自月度产量质量数据（当月有每日明细时按每日明细累计，否则取月度数据手工值）；下线量同样取自对应来源；不良率 = 不良方量 ÷ 下线量 × 100%，合计行不良率 = 合计不良方量 ÷ 合计下线量。</div>';
+                    ddEl.innerHTML = dh;
                 }
             }
             // v1.30.332：经营分析各指标「简要分析」块已移除（仅保留驾驶舱「本阶段综合分析」）
@@ -9019,7 +9095,7 @@
         }
 
         // ============ 强制刷新 ============
-        const APP_VERSION = 'v1.30.385';
+        const APP_VERSION = 'v1.30.386';
 
         function forceRefresh() {
             if ('caches' in window) {
